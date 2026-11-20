@@ -1,14 +1,19 @@
 import React from 'react';
-import { Home, Refrigerator, Map, ShieldAlert } from 'lucide-react';
+import { Home, Refrigerator, Map } from 'lucide-react';
 
-export default function TabBar({ activeTab, setActiveTab, isHouseFault, isGridFault }) {
+export default function TabBar({ activeTab, setActiveTab, mainsStatus, crowdVerdict }) {
+  const isPowerLost = mainsStatus === 'LOST';
+  const alertColor = isPowerLost 
+    ? (crowdVerdict === 'GRID FAULT' ? 'red' : 'amber') 
+    : null;
+
   const tabs = [
     {
       id: 'verdict',
       label: 'Verdict',
       sublabel: 'Home',
       icon: Home,
-      alert: isGridFault ? 'red' : isHouseFault ? 'amber' : null,
+      alert: alertColor,
     },
     {
       id: 'fridge',
@@ -73,4 +78,3 @@ export default function TabBar({ activeTab, setActiveTab, isHouseFault, isGridFa
     </nav>
   );
 }
-
