@@ -1,4 +1,5 @@
 import React from 'react';
+import RestorationCard from './RestorationCard';
 import { 
   Zap, 
   ZapOff, 
@@ -20,6 +21,9 @@ export default function VerdictTab({
   crowd = null,
   cap = null,
   sendDark,
+  restorationPrediction = null,
+  retentionDays = 30,
+  onRecomputeRestoration,
   onOpenSafeSteps,
   onOpenTorch
 }) {
@@ -327,7 +331,11 @@ export default function VerdictTab({
                 </div>
                 <div className="flex justify-between items-center border-t border-slate-800 pt-1.5">
                   <span className="text-slate-400">Estimated Restore:</span>
-                  <span className="font-mono font-bold text-white">00:45 AM (~45m)</span>
+                  <span className="font-mono font-bold text-white">
+                    {restorationPrediction?.status === 'ESTIMATE_AVAILABLE'
+                      ? `${restorationPrediction.remainingMin}–${restorationPrediction.remainingMax} min (${restorationPrediction.confidence})`
+                      : 'No estimate'}
+                  </span>
                 </div>
                 <div className="flex justify-between items-center border-t border-slate-800 pt-1.5">
                   <span className="text-slate-400">DISCOM Lineworker:</span>
@@ -344,6 +352,14 @@ export default function VerdictTab({
           <span className="font-mono text-slate-500">Live via MQTT</span>
         </div>
       </div>
+
+      {/* RESTORATION-TIME PREDICTOR CARD */}
+      <RestorationCard
+        prediction={restorationPrediction}
+        isOutageActive={isPowerLost}
+        retentionDays={retentionDays}
+        onRecompute={onRecomputeRestoration}
+      />
 
       {/* NEIGHBOUR-COUNT OVERRIDE COMMAND PANEL */}
       <div className="bg-[#1E293B] border-2 border-slate-700/80 rounded-3xl p-4 sm:p-5 space-y-3 shadow-xl">

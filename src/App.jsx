@@ -6,6 +6,7 @@ import TabBar from './components/TabBar';
 import SafeStepsModal from './components/SafeStepsModal';
 import TorchOverlay from './components/TorchOverlay';
 import { useMqtt } from './hooks/useMqtt';
+import { useRestorationPredictor } from './hooks/useRestorationPredictor';
 import { Flashlight, Radio } from 'lucide-react';
 
 export default function App() {
@@ -62,6 +63,24 @@ export default function App() {
   const foodVerdict = lastPacket && typeof lastPacket.food === 'string'
     ? lastPacket.food
     : null;
+
+  const inferredFaultType =
+    mainsStatus !== 'LOST'
+      ? 'UNKNOWN'
+      : crowdVerdict === 'HOUSE FAULT' || (crowdVerdict !== 'GRID FAULT' && neighboursDark === 0)
+      ? 'HOUSE'
+      : 'GRID';
+
+  const {
+    prediction: restorationPrediction,
+    retentionDays,
+    recomputeNow: recomputeRestoration,
+  } = useRestorationPredictor({
+    mainsStatus,
+    faultType: inferredFaultType,
+    areaCode: lastPacket?.area || '560034',
+    crowdReports: Array.isArray(lastPacket?.crowdReports) ? lastPacket.crowdReports : [],
+  });
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -196,6 +215,9 @@ export default function App() {
             crowd={crowdVerdict}
             cap={supercapSeconds}
             sendDark={sendDark}
+            restorationPrediction={restorationPrediction}
+            retentionDays={retentionDays}
+            onRecomputeRestoration={recomputeRestoration}
             onOpenSafeSteps={() => setIsSafeStepsOpen(true)}
             onOpenTorch={() => setIsTorchOpen(true)}
           />
