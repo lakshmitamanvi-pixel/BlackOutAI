@@ -14,6 +14,11 @@ dist-ssr
 *.local
 .vite
 
+# Environment & backups
+.env
+.env.*
+backup/
+
 # Editor & OS files
 .vscode/*
 !.vscode/extensions.json
