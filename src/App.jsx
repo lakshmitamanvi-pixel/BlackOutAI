@@ -9,6 +9,8 @@ import { useMqtt } from './hooks/useMqtt';
 import { useRestorationPredictor } from './hooks/useRestorationPredictor';
 import { Flashlight, Radio } from 'lucide-react';
 
+const EMPTY_CROWD_REPORTS = [];
+
 export default function App() {
   // Navigation State
   const [activeTab, setActiveTab] = useState('verdict'); // 'verdict' | 'fridge' | 'map'
@@ -79,7 +81,7 @@ export default function App() {
     mainsStatus,
     faultType: inferredFaultType,
     areaCode: lastPacket?.area || '560034',
-    crowdReports: Array.isArray(lastPacket?.crowdReports) ? lastPacket.crowdReports : [],
+    crowdReports: Array.isArray(lastPacket?.crowdReports) ? lastPacket.crowdReports : EMPTY_CROWD_REPORTS,
   });
 
   // Keyboard shortcuts

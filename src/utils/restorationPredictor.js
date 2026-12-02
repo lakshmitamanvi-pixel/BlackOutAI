@@ -220,30 +220,35 @@ export function predictRestorationTime({
   areaCode = '560034',
   outageStartMs = Date.now(),
   nowMs = Date.now(),
-}) {
-  const startDate = new Date(outageStartMs);
-  const targetHour = startDate.getHours();
-  const targetWeekday = startDate.getDay();
+} = {}) {
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const safeStartMs = Number.isFinite(outageStartMs) ? outageStartMs : safeNowMs;
 
-  // 1. Filter completed own outages >= 1 min (discard sensor noise)
-  const validOwn = ownLog
-    .map((e) => {
-      const durationMin =
-        typeof e.durationMin === 'number'
-          ? e.durationMin
-          : e.restoreAt && e.lossAt
-          ? (e.restoreAt - e.lossAt) / 60000
-          : null;
-      if (durationMin === null || durationMin < MIN_VALID_DURATION_MIN) return null;
-      const d = new Date(e.lossAt);
-      return {
-        ...e,
-        durationMin,
-        hourOfDay: typeof e.hourOfDay === 'number' ? e.hourOfDay : d.getHours(),
-        weekday: typeof e.weekday === 'number' ? e.weekday : d.getDay(),
-      };
-    })
-    .filter(Boolean);
+  try {
+    const startDate = new Date(safeStartMs);
+    const targetHour = startDate.getHours();
+    const targetWeekday = startDate.getDay();
+
+    // 1. Filter completed own outages >= 1 min (discard sensor noise)
+    const validOwn = (Array.isArray(ownLog) ? ownLog : [])
+      .map((e) => {
+        if (!e || typeof e.lossAt !== 'number') return null;
+        const durationMin =
+          typeof e.durationMin === 'number'
+            ? e.durationMin
+            : e.restoreAt && e.lossAt
+            ? (e.restoreAt - e.lossAt) / 60000
+            : null;
+        if (!Number.isFinite(durationMin) || durationMin < MIN_VALID_DURATION_MIN) return null;
+        const d = new Date(e.lossAt);
+        return {
+          ...e,
+          durationMin,
+          hourOfDay: typeof e.hourOfDay === 'number' ? e.hourOfDay : d.getHours(),
+          weekday: typeof e.weekday === 'number' ? e.weekday : d.getDay(),
+        };
+      })
+      .filter(Boolean);
 
   // Group by (hourOfDay, weekday) first, then widen if sparse
   const exactBucket = validOwn.filter((e) => e.hourOfDay === targetHour && e.weekday === targetWeekday);
@@ -264,12 +269,12 @@ export function predictRestorationTime({
   const ownStats = computeMedianAndIqr(selectedOwn.map((e) => e.durationMin));
 
   // 2. Crowd signal: same areaCode, within last 2 hours, duration >= 1 min
-  const recentCrowd = (crowdReports || [])
+  const recentCrowd = (Array.isArray(crowdReports) ? crowdReports : [])
     .filter((r) => {
       if (!r || (areaCode && r.areaCode && r.areaCode !== areaCode)) return false;
       const reportedAt = r.reportedAt ?? r.restoreAt ?? r.lossAt;
-      if (typeof reportedAt !== 'number') return false;
-      const ageMs = nowMs - reportedAt;
+      if (typeof reportedAt !== 'number' || !Number.isFinite(reportedAt)) return false;
+      const ageMs = safeNowMs - reportedAt;
       if (ageMs < 0 || ageMs > CROWD_WINDOW_MS) return false;
 
       const dur =
@@ -278,11 +283,11 @@ export function predictRestorationTime({
           : r.restoreAt && r.lossAt
           ? (r.restoreAt - r.lossAt) / 60000
           : null;
-      return dur !== null && dur >= MIN_VALID_DURATION_MIN;
+      return Number.isFinite(dur) && dur >= MIN_VALID_DURATION_MIN;
     })
     .map((r) => {
       const reportedAt = r.reportedAt ?? r.restoreAt ?? r.lossAt;
-      const ageMin = Math.max(0, (nowMs - reportedAt) / 60000);
+      const ageMin = Math.max(0, (safeNowMs - reportedAt) / 60000);
       // Recency weight decays linearly from 1.0 (now) to 0.1 (120m ago)
       const weight = Math.max(0.1, 1 - ageMin / 120);
       const durationMin =
@@ -299,7 +304,9 @@ export function predictRestorationTime({
     const q1 = weightedPercentile(recentCrowd, 0.25);
     const median = weightedPercentile(recentCrowd, 0.5);
     const q3 = weightedPercentile(recentCrowd, 0.75);
-    crowdStats = { count: recentCrowd.length, q1, median, q3 };
+    if (Number.isFinite(q1) && Number.isFinite(median) && Number.isFinite(q3)) {
+      crowdStats = { count: recentCrowd.length, q1, median, q3 };
+    }
   }
 
   // 3. Fallback: if no own history and insufficient crowd signal, return "no estimate"
@@ -350,7 +357,7 @@ export function predictRestorationTime({
   const [rangeMin, rangeMax] = ensureRange(blendedLow, blendedMedian, blendedHigh);
 
   // Elapsed time adjustment for active outage
-  const elapsedMin = Math.max(0, Math.round((nowMs - outageStartMs) / 60000));
+  const elapsedMin = Math.max(0, Math.round((safeNowMs - safeStartMs) / 60000));
   let remainingMin = rangeMin - elapsedMin;
   let remainingMax = rangeMax - elapsedMin;
 
@@ -365,7 +372,7 @@ export function predictRestorationTime({
     }
   }
 
-  const totalSamples = (ownStats ? ownStats.count : 0) + (hasCrowdBlend ? crowdStats.count : 0);
+  const totalSamples = (ownStats ? ownStats.count : 0) + (crowdStats ? crowdStats.count : 0);
   const confidence = getConfidenceLabel(totalSamples);
 
   return {
@@ -383,8 +390,27 @@ export function predictRestorationTime({
     crowdSamples: recentCrowd.length,
     crowdWeight: Number(crowdWeight.toFixed(2)),
     ownGrouping: ownStats ? ownGrouping : null,
-    etaStartMs: nowMs + remainingMin * 60000,
-    etaEndMs: nowMs + remainingMax * 60000,
-    computedAt: nowMs,
+    etaStartMs: safeNowMs + remainingMin * 60000,
+    etaEndMs: safeNowMs + remainingMax * 60000,
+    computedAt: safeNowMs,
   };
+  } catch (err) {
+    console.error('[BlackOutAI] predictRestorationTime error:', err);
+    return {
+      status: 'NO_ESTIMATE',
+      label: 'No estimate',
+      reason: 'Prediction error (see console)',
+      rangeMin: null,
+      rangeMax: null,
+      remainingMin: null,
+      remainingMax: null,
+      confidence: 'None',
+      sampleSize: 0,
+      ownSamples: 0,
+      crowdSamples: 0,
+      crowdWeight: 0,
+      ownGrouping: null,
+      computedAt: safeNowMs,
+    };
+  }
 }

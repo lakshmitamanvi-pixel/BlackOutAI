@@ -115,49 +115,59 @@ export function useMqtt() {
 
       // Requirement 2: Show broker status ONLY from real events
       client.on('connect', () => {
+        console.log('[MQTT] Connected to', brokerUrl);
         setBrokerStatus('Broker connected');
         setErrorMessage(null);
 
         // Subscribe to data topic
         client.subscribe('pcc/blackoutai/data', { qos: 0 }, (err) => {
           if (err) {
+            console.error('[MQTT] Subscribe failed:', err);
             setErrorMessage('Subscription to data topic failed');
+          } else {
+            console.log('[MQTT] Subscribed to pcc/blackoutai/data');
           }
         });
       });
 
       client.on('close', () => {
+        console.log('[MQTT] Connection closed');
         setBrokerStatus('Broker disconnected');
       });
 
       client.on('error', (err) => {
+        console.error('[MQTT] Client error:', err);
         setBrokerStatus('Broker disconnected');
         setErrorMessage(err?.message || 'MQTT connection error');
       });
 
-      // Requirement 5: JSON.parse in try/catch (ignore invalid)
+      // Requirement 5: JSON.parse in try/catch (log errors instead of silently failing)
       client.on('message', (topic, payload) => {
-        if (topic === 'pcc/blackoutai/data') {
-          const raw = payload ? payload.toString() : '';
-          const lines = raw.split('\n');
+        try {
+          if (topic === 'pcc/blackoutai/data') {
+            const raw = payload ? payload.toString() : '';
+            const lines = raw.split('\n');
 
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed) continue;
 
-            try {
-              const data = JSON.parse(trimmed);
-              if (data && typeof data === 'object') {
-                lastMsgTimestampRef.current = Date.now();
-                setLastPacket(data);
-                setEspStatus('ESP live');
-                setIsStale(false);
-                setErrorMessage(null);
+              try {
+                const data = JSON.parse(trimmed);
+                if (data && typeof data === 'object') {
+                  lastMsgTimestampRef.current = Date.now();
+                  setLastPacket(data);
+                  setEspStatus('ESP live');
+                  setIsStale(false);
+                  setErrorMessage(null);
+                }
+              } catch (err) {
+                console.error('[MQTT] JSON parse error in on_message:', err, 'raw:', trimmed);
               }
-            } catch (err) {
-              // Ignore invalid messages
             }
           }
+        } catch (err) {
+          console.error('[MQTT] Unhandled error in on_message callback:', err);
         }
       });
 
